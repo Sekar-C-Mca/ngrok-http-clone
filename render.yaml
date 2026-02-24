@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: http-tunnel-server
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: BASE_DOMAIN
+        value: http-tunnel-server.onrender.com   # Replace with your Render URL or custom domain
+      - key: MAX_TUNNELS
+        value: "100"
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: "30"
+      - key: PING_INTERVAL_SECONDS
+        value: "20"
+      - key: TUNNEL_SECRET
+        generateValue: true   # Render will auto-generate a secure random secret
+    healthCheckPath: /health
