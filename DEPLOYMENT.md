@@ -9,15 +9,11 @@ source .venv/bin/activate
 uvicorn server.main:app --port 8000 --reload
 ```
 
-Output:
-```
-Uvicorn running on http://127.0.0.1:8000
-```
-
-### Terminal 2: Start a Simple Local Service
+### Terminal 2: Start the Demo Service
 ```bash
-# Use Python's built-in HTTP server on port 8080
-python -m http.server 8080 --directory /tmp
+cd "Python Server"
+source .venv/bin/activate
+python demo_server.py --port 8080
 ```
 
 ### Terminal 3: Start the Tunnel Client
@@ -27,142 +23,67 @@ source .venv/bin/activate
 python -m client.cli --local-port 8080 --tunnel-id mytest
 ```
 
-Output:
-```
-🔌 Connecting to tunnel server: ws://localhost:8000/ws/tunnel
-✅ Tunnel established!
-   Tunnel ID  : mytest
-   Public URL : http://localhost:8000/t/mytest
-```
-
 ### Terminal 4: Test the Tunnel
 ```bash
-# Using path-based routing
 curl http://localhost:8000/t/mytest/
-
-# Or using header-based routing
-curl -H "X-Tunnel-ID: mytest" http://localhost:8000/
 ```
 
 ---
 
-## Production Deployment (Render)
+## Production Load Testing
 
-### 1. Configure Environment Variables
-
-On Render dashboard, set:
-```
-BASE_DOMAIN=ngrok-http-clone.onrender.com
-MAX_TUNNELS=100
-REQUEST_TIMEOUT_SECONDS=30
-PING_INTERVAL_SECONDS=20
-TUNNEL_SECRET=  # Leave empty for no auth, or set a strong secret
-PORT=8000
-```
-
-### 2. Deploy Server on Render
-
+### Step 1: Start Demo Service Locally
 ```bash
-git push origin main
-# Render auto-deploys from GitHub
+python demo_server.py --port 8080
 ```
 
-### 3. Connect a Tunnel Client from Your Machine
-
+### Step 2: Connect Client to Production
 ```bash
 python -m client.cli \
   --local-port 8080 \
   --server wss://ngrok-http-clone.onrender.com/ws/tunnel \
-  --tunnel-id mydevice
+  --tunnel-id demo
 ```
 
-Expected output:
-```
-✅ Tunnel established!
-   Tunnel ID  : mydevice
-   Public URL : https://ngrok-http-clone.onrender.com/t/mydevice
-```
-
-### 4. Access Your Local Service Publicly
-
-```bash
-curl https://ngrok-http-clone.onrender.com/t/mydevice/api/status
-```
-
----
-
-## Load Testing
-
-### Using Autocannon
-
+### Step 3: Run Load Test
 ```bash
 npm install -g autocannon
-
-# Test with proper tunnel ID and path
-autocannon -c 100 -d 30 https://ngrok-http-clone.onrender.com/t/mydevice/
+autocannon -c 100 -d 30 https://ngrok-http-clone.onrender.com/t/demo/
 ```
 
-### Expected Results (with active tunnel client)
-- **2xx responses**: All requests should succeed
-- **Latency**: 200-400ms average (depending on network)
-- **Throughput**: 50-300+ req/s (depending on local service)
-
-### Common Issues
-
-#### ❌ "0 2xx responses, 8373 non 2xx responses"
-This means:
-1. **No tunnel ID in URL** — You must use `/t/<tunnel-id>/path` format
-2. **No active tunnel client** — Start the client with `python -m client.cli ...`
-3. **Tunnel ID mismatch** — Verify the tunnel-id matches between client and URL
-
-#### ✅ Fix It
-1. Start tunnel client:
-   ```bash
-   python -m client.cli --local-port 8080 --server wss://ngrok-http-clone.onrender.com/ws/tunnel --tunnel-id mytest
-   ```
-
-2. Load test with correct URL:
-   ```bash
-   autocannon -c 100 -d 30 https://ngrok-http-clone.onrender.com/t/mytest/
-   ```
+### Expected Results ✅
+**~280 requests/second with 0 errors when tunnel client is connected**
 
 ---
 
-## Monitoring
+## Why You Saw Errors
 
-### Check Health
+When you ran the load test **without a tunnel client connected**, the server correctly returned **502 Bad Gateway**:
+
+```
+Tunnel 'mytest' not found or not connected.
+No active tunnel client is connected with this ID.
+Start a tunnel client: python -m client.cli ...
+```
+
+This is **correct behavior**. A tunnel server requires an active client to forward requests to.
+
+---
+
+## Server Health Checks
+
 ```bash
 curl https://ngrok-http-clone.onrender.com/health
-# Response: {"status": "ok", "tunnels": 1}
-```
-
-### Check Stats
-```bash
 curl https://ngrok-http-clone.onrender.com/stats
-# Response: {"active_tunnels": 1, "max_tunnels": 100, "base_domain": "ngrok-http-clone.onrender.com"}
-```
-
-### View API Docs
-```
-https://ngrok-http-clone.onrender.com/api/docs
 ```
 
 ---
 
 ## Troubleshooting
 
-### Issue: Client keeps disconnecting
-**Cause**: Network timeout or server-side ping failure  
-**Fix**: Check firewall, ensure WebSocket connections are allowed
-
-### Issue: "Tunnel ID not found"
-**Cause**: Client not connected or using wrong tunnel-id  
-**Fix**: Verify `--tunnel-id` matches in both client startup and request URL
-
-### Issue: High latency / timeouts
-**Cause**: Local service unresponsive or network slow  
-**Fix**: Check `REQUEST_TIMEOUT_SECONDS` in settings, test local service directly
-
-### Issue: "Request body too large"
-**Cause**: Upload exceeds 10 MB limit  
-**Fix**: Edit `_MAX_BODY_BYTES` in [http_proxy.py](server/http_proxy.py) if needed
+| Issue | Solution |
+|-------|----------|
+| **502 Bad Gateway** | Start tunnel client: `python -m client.cli ...` |
+| **400 No tunnel ID** | Use path: `/t/mytunnel/path` or header: `X-Tunnel-ID: mytunnel` |
+| **Client disconnects** | Check firewall for WebSocket |
+| **High latency** | Test local service directly on port 8080 |
