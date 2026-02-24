@@ -23,7 +23,7 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from .config import settings
 from .models import RequestFrame
@@ -86,22 +86,71 @@ async def proxy_root_route(tunnel_id: str, request: Request) -> Response:
     include_in_schema=False,
 )
 async def proxy_header_route(path: str, request: Request) -> Response:
-    """Fallback catch-all — tunnel_id must be in X-Tunnel-ID header or /t/id/path format."""
+    """Fallback catch-all — tunnel_id must be in X-Tunnel-ID header."""
     tunnel_id = request.headers.get("x-tunnel-id")
     if not tunnel_id:
-        active_tunnels = tunnel_manager.active_count
-        return JSONResponse(
-            {
-                "error": "No tunnel ID provided.",
-                "usage": "Use path-based routing: /t/<tunnel-id>/path or header: X-Tunnel-ID: <tunnel-id>",
-                "active_tunnels": active_tunnels,
-                "examples": [
-                    f"curl -H 'X-Tunnel-ID: <id>' https://{settings.base_domain}/api/status",
-                    f"curl https://{settings.base_domain}/t/<id>/api/status"
-                ]
-            },
-            status_code=400,
-        )
+        # If this is a plain root visit (browser / curl /) return a nice page
+        active = tunnel_manager.active_count
+        domain = settings.base_domain
+        html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ngrok-http-clone · Tunnel Server</title>
+  <style>
+    *{{box-sizing:border-box;margin:0;padding:0}}
+    body{{font-family:'Segoe UI',system-ui,sans-serif;background:#0f0f0f;color:#e4e4e4;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:2rem}}
+    .card{{max-width:680px;width:100%;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:16px;padding:2.5rem}}
+    h1{{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.4rem}}
+    .badge{{display:inline-block;padding:.25rem .75rem;border-radius:999px;font-size:.78rem;font-weight:600;margin-bottom:1.5rem}}
+    .online{{background:#14532d;color:#4ade80}}
+    .stat{{font-size:2rem;font-weight:700;color:#6366f1;margin-bottom:.25rem}}
+    .stat-label{{font-size:.82rem;color:#888;margin-bottom:1.8rem}}
+    h2{{font-size:.9rem;font-weight:600;color:#aaa;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.75rem;margin-top:1.5rem}}
+    pre{{background:#111;border:1px solid #222;border-radius:8px;padding:1rem;font-size:.82rem;overflow-x:auto;color:#a5f3fc;line-height:1.6}}
+    .sep{{border:none;border-top:1px solid #222;margin:1.8rem 0}}
+    a{{color:#818cf8;text-decoration:none}}
+    .endpoints{{display:grid;grid-template-columns:auto 1fr;gap:.4rem 1rem;font-size:.83rem}}
+    .method{{color:#fbbf24;font-weight:600;font-family:monospace}}
+    .ep{{color:#94a3b8;font-family:monospace}}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🚇 ngrok-http-clone</h1>
+    <span class="badge online">● Server online</span>
+
+    <div class="stat">{active}</div>
+    <div class="stat-label">Active tunnel(s) right now</div>
+
+    <h2>Connect a client</h2>
+    <pre>pip install websockets httpx
+python -m client.cli \\
+  --server wss://{domain}/ws/tunnel \\
+  --local-port 8080 \\
+  --tunnel-id mydevice</pre>
+
+    <h2>Send requests through a tunnel</h2>
+    <pre># Path-based (recommended)
+curl https://{domain}/t/&lt;tunnel-id&gt;/api/status
+
+# Header-based
+curl -H 'X-Tunnel-ID: &lt;tunnel-id&gt;' \\
+     https://{domain}/api/status</pre>
+
+    <hr class="sep">
+
+    <h2>API endpoints</h2>
+    <div class="endpoints">
+      <span class="method">GET</span><span class="ep"><a href="/health">/health</a> — server health &amp; tunnel count</span>
+      <span class="method">GET</span><span class="ep"><a href="/stats">/stats</a>  — detailed stats</span>
+      <span class="method">WS</span> <span class="ep">/ws/tunnel — client agent WebSocket</span>
+    </div>
+  </div>
+</body>
+</html>"""
+        return HTMLResponse(content=html, status_code=200)
     return await _forward(tunnel_id, "/" + path, request)
 
 
