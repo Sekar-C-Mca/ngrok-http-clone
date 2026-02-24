@@ -86,11 +86,20 @@ async def proxy_root_route(tunnel_id: str, request: Request) -> Response:
     include_in_schema=False,
 )
 async def proxy_header_route(path: str, request: Request) -> Response:
-    """Fallback catch-all — tunnel_id must be in X-Tunnel-ID header."""
+    """Fallback catch-all — tunnel_id must be in X-Tunnel-ID header or /t/id/path format."""
     tunnel_id = request.headers.get("x-tunnel-id")
     if not tunnel_id:
+        active_tunnels = tunnel_manager.active_count
         return JSONResponse(
-            {"error": "No tunnel ID. Use X-Tunnel-ID header or /t/<id>/path routing."},
+            {
+                "error": "No tunnel ID provided.",
+                "usage": "Use path-based routing: /t/<tunnel-id>/path or header: X-Tunnel-ID: <tunnel-id>",
+                "active_tunnels": active_tunnels,
+                "examples": [
+                    f"curl -H 'X-Tunnel-ID: <id>' https://{settings.base_domain}/api/status",
+                    f"curl https://{settings.base_domain}/t/<id>/api/status"
+                ]
+            },
             status_code=400,
         )
     return await _forward(tunnel_id, "/" + path, request)
@@ -106,7 +115,13 @@ async def _forward(tunnel_id: str, path: str, request: Request) -> Response:
     session = tunnel_manager.get(tunnel_id)
     if session is None:
         return JSONResponse(
-            {"error": f"Tunnel '{tunnel_id}' not found or not connected."},
+            {
+                "error": f"Tunnel '{tunnel_id}' not found or not connected.",
+                "message": "No active tunnel client is connected with this ID. Start a tunnel client:",
+                "command": f"python -m client.cli --local-port 8080 --server wss://{settings.base_domain}/ws/tunnel --tunnel-id {tunnel_id}",
+                "active_tunnels": tunnel_manager.active_count,
+                "max_tunnels": settings.max_tunnels,
+            },
             status_code=502,
         )
 
